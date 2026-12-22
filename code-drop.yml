@@ -1,0 +1,80 @@
+name: Code Drop
+
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: 'الكود (اتركه فارغًا لتوليد كود عشوائي من 6 خانات تلقائيًا)'
+        required: false
+      durationMinutes:
+        description: 'مدة تفعيل الكود بالدقائق'
+        required: false
+        default: '10'
+      maxWinners:
+        description: 'عدد الفائزين المستهدف (رقم توثيقي فقط — راجع README، لا يُفرض آليًا)'
+        required: false
+        default: '5'
+      active:
+        description: 'تفعيل الكود الآن؟ (true/false)'
+        required: true
+        default: 'true'
+
+permissions:
+  contents: write
+
+jobs:
+  drop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update state.json
+        env:
+          CODE: ${{ github.event.inputs.code }}
+          DUR: ${{ github.event.inputs.durationMinutes }}
+          MAXW: ${{ github.event.inputs.maxWinners }}
+          ACTIVE: ${{ github.event.inputs.active }}
+        run: |
+          python3 - <<'PY'
+          import json, os, random, string, datetime
+          with open('state.json', encoding='utf-8') as f:
+              data = json.load(f)
+
+          code = os.environ.get('CODE', '').strip().upper()
+          if not code:
+              alphabet = string.ascii_uppercase + string.digits
+              code = ''.join(random.choice(alphabet) for _ in range(6))
+
+          try:
+              dur = int(os.environ.get('DUR', '10') or '10')
+          except ValueError:
+              dur = 10
+          try:
+              maxw = int(os.environ.get('MAXW', '5') or '5')
+          except ValueError:
+              maxw = 5
+
+          active = os.environ.get('ACTIVE', 'true').strip().lower() in ('1', 'true', 'yes')
+          expires = (datetime.datetime.utcnow() + datetime.timedelta(minutes=dur)).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+          data['codeDrop'] = {
+              'code': code,
+              'active': active,
+              'expiresAt': expires,
+              'maxWinners': maxw,
+          }
+          with open('state.json', 'w', encoding='utf-8') as f:
+              json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+
+          # يظهر هذا السطر فقط في سجل التشغيل الخاص بك (غير مرئي لمستخدمي التطبيق)
+          print('CODE=' + code + ' EXPIRES=' + expires)
+          PY
+
+      - name: Commit and push
+        run: |
+          git config user.name "green-fight-ops-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet && exit 0
+          git commit -m "code-drop" --quiet
+          git push --quiet

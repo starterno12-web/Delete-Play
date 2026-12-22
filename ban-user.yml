@@ -1,0 +1,42 @@
+name: Ban User
+
+on:
+  workflow_dispatch:
+    inputs:
+      username:
+        description: 'اسم حساب GitHub المطلوب حظره نهائيًا'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  ban:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update state.json
+        env:
+          USERNAME: ${{ github.event.inputs.username }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          with open('state.json', encoding='utf-8') as f:
+              data = json.load(f)
+          u = os.environ.get('USERNAME', '').strip()
+          banned = data.setdefault('bannedUsers', [])
+          if u and u.lower() not in [str(x).lower() for x in banned]:
+              banned.append(u)
+          with open('state.json', 'w', encoding='utf-8') as f:
+              json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+          PY
+
+      - name: Commit and push
+        run: |
+          git config user.name "green-fight-ops-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet && exit 0
+          git commit -m "ban" --quiet
+          git push --quiet
